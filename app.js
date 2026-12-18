@@ -51,11 +51,15 @@
 
   function steps(u) {
     const s = ["core", "body", "sources", "misread", "example"];
+    if (u.teachers && u.teachers.length) s.push("teachers");
+    if (u.practice) s.push("practice");
     u.quiz.forEach((_, i) => s.push("q" + i));
     s.push("done");
     return s;
   }
-  const stepNames = { core: "核心", body: "解說", sources: "原典", misread: "常見誤解", example: "生活中", done: "完成" };
+  const stepNames = { core: "核心", body: "解說", sources: "原典", misread: "常見誤解", example: "生活中", teachers: "兩位老師怎麼說", practice: "生活中怎麼練習", done: "完成" };
+  const BOOKS = window.BOOKS || {};
+  const bookName = k => BOOKS[k] ? `${BOOKS[k].author}《${BOOKS[k].title}》` : k;
 
   // ---------- 間隔複習 ----------
   function unlockCards(u) {
@@ -148,6 +152,21 @@
       body = `<h1>常見誤解</h1>${u.misread.map(m => `<div class="card"><p class="wrong">${esc(m.wrong)}</p><p class="right">${esc(m.right)}</p></div>`).join("")}`;
     } else if (step === "example") {
       body = `<h1>放到生活中</h1><div class="card thick"><p class="pre">${esc(u.example)}</p></div>`;
+    } else if (step === "teachers") {
+      body = `<h1>兩位老師怎麼說</h1>
+        ${u.teachers.map(t => `<div class="card">
+          <h2 style="margin-top:0">${esc(BOOKS[t.book] ? BOOKS[t.book].author : t.book)}</h2>
+          <p class="small muted">${esc(bookName(t.book))}${BOOKS[t.book] && BOOKS[t.book].note ? "・" + esc(BOOKS[t.book].note) : ""}</p>
+          <ul>${t.points.map(x => `<li>${linkTerms(esc(x))}</li>`).join("")}</ul>
+          ${t.quote ? `<blockquote class="quote" style="margin:.8rem 0 0">${esc(t.quote.text)}<span class="src">— ${esc(t.quote.ref)}</span></blockquote>` : ""}
+        </div>`).join("")}
+        ${u.reading && u.reading.length ? `<h2>延伸閱讀</h2><ul>${u.reading.map(r => `<li><b>${esc(bookName(r.book))}</b> ${esc(r.ref)}<br><span class="small">${esc(r.why)}</span></li>`).join("")}</ul>` : ""}`;
+    } else if (step === "practice") {
+      const pr = u.practice;
+      body = `<h1>生活中怎麼練習</h1>
+        ${pr.intro ? `<p>${esc(pr.intro)}</p>` : ""}
+        ${(pr.situations || []).map(x => `<div class="card"><h3 style="margin-top:0">${esc(x.title)}</h3><p class="pre">${esc(x.text)}</p>${x.src ? `<p class="small muted">參考：${esc(x.src)}</p>` : ""}</div>`).join("")}
+        ${pr.daily && pr.daily.length ? `<div class="card thick"><h3 style="margin-top:0">這幾天試試看</h3><ol>${pr.daily.map(d => `<li>${esc(d)}</li>`).join("")}</ol></div>` : ""}`;
     } else if (step.startsWith("q")) {
       const qi = +step.slice(1), q = u.quiz[qi];
       const picked = (s.answers || {})[qi];
@@ -274,6 +293,7 @@
 
       <h2>資料與出處</h2>
       <p class="small">經文：CBETA 電子佛典 T08n0235《金剛般若波羅蜜經》姚秦鳩摩羅什譯。三十二分依傳統昭明太子分法。概念解說、測驗與辭典為本 App 撰寫，採主流般若・中觀的理解，僅供學習參考。</p>
+      <p class="small">「兩位老師怎麼說」與「生活中怎麼練習」整理自：王思迅《金剛經白話講座：放下的人生修行》（如果出版，2025）、索達吉堪布《能斷：金剛經給你強大》（2015）。內容為本 App 的摘要改寫，引文均標明出處；完整講解請閱讀原書。</p>
       <button class="btn" data-act="reset">清除這台裝置的學習資料</button>`;
   }
 
