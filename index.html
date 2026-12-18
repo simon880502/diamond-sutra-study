@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="description" content="以概念為主的金剛經學習 App，為墨水屏閱讀器設計。">
+<title>金剛經・概念學習</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <a href="#/" class="brand">金剛經・概念學習</a>
+  <span id="sync-status" aria-live="polite"></span>
+</header>
+<main id="app" tabindex="-1"></main>
+<nav id="tabs">
+  <a href="#/" data-tab="home">首頁</a>
+  <a href="#/review" data-tab="review">複習<span id="due-badge"></span></a>
+  <a href="#/s/1" data-tab="sutra">原典</a>
+  <a href="#/g" data-tab="glossary">辭典</a>
+  <a href="#/notes" data-tab="notes">筆記</a>
+  <a href="#/settings" data-tab="settings">設定</a>
+</nav>
+<dialog id="pop"><div id="pop-body"></div><form method="dialog"><button class="btn">關閉</button></form></dialog>
+<script src="data/sutra.js"></script>
+<script src="data/units.js"></script>
+<script src="data/glossary.js"></script>
+<script src="store.js"></script>
+<script src="sync.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

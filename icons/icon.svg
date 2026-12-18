@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#fff"/>
+  <rect x="56" y="56" width="400" height="400" rx="40" fill="none" stroke="#000" stroke-width="20"/>
+  <text x="256" y="330" text-anchor="middle" font-family="Noto Serif CJK TC, Noto Serif TC, serif" font-size="230" font-weight="700" fill="#000">金</text>
+</svg>

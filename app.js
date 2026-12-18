@@ -1,0 +1,411 @@
+(function () {
+  "use strict";
+  const { paras: P, sections: SECS } = window.SUTRA;
+  const UNITS = window.UNITS;
+  const GLOSS = window.GLOSSARY;
+  const $app = document.getElementById("app");
+  const CN = "〇一二三四五六七八九";
+
+  // ---------- 工具 ----------
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const unitById = id => UNITS.find(u => u.id === id);
+  const unitNo = u => UNITS.indexOf(u) + 1;
+  function cnNum(n) {
+    if (n <= 10) return n === 10 ? "十" : CN[n];
+    const t = Math.floor(n / 10), o = n % 10;
+    return (t === 1 ? "" : CN[t]) + "十" + (o ? CN[o] : "");
+  }
+  const secOf = p => SECS.find(s => p >= s.from && p <= s.to);
+  const secLabel = s => `第${cnNum(s.n)}分・${s.name}`;
+  function today(offset = 0) {
+    const d = new Date(); d.setDate(d.getDate() + offset);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function daysFromToday(n) { return today(Math.round(n)); }
+
+  // 名相連結：長詞優先
+  const termList = GLOSS.map((g, i) => ({ g, i })).sort((a, b) => b.g.term.length - a.g.term.length);
+  const termRe = new RegExp(termList.map(x => x.g.term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  const termIdx = Object.fromEntries(termList.map(x => [x.g.term, x.i]));
+  // 只在 HTML 標籤以外的文字中加連結
+  // 同一頁中每個詞只標示第一次出現，避免畫面雜亂
+  let seenTerms = new Set();
+  function linkTerms(html) {
+    return html.split(/(<[^>]+>)/).map(part => part.startsWith("<") ? part :
+      part.replace(termRe, m => {
+        if (seenTerms.has(m)) return m;
+        seenTerms.add(m);
+        return `<span class="term" data-term="${termIdx[m]}">${m}</span>`;
+      })).join("");
+  }
+  function highlight(text, hl) {
+    let h = esc(text);
+    for (const x of [].concat(hl || [])) h = h.split(esc(x)).join(`<mark>${esc(x)}</mark>`);
+    return h;
+  }
+
+  // ---------- 學習狀態 ----------
+  const uState = id => Store.get("units", id) || {};
+  const setU = (id, patch) => Store.set("units", id, Object.assign({}, uState(id), patch));
+  const doneCount = () => UNITS.filter(u => uState(u.id).done).length;
+
+  function steps(u) {
+    const s = ["core", "body", "sources", "misread", "example"];
+    u.quiz.forEach((_, i) => s.push("q" + i));
+    s.push("done");
+    return s;
+  }
+  const stepNames = { core: "核心", body: "解說", sources: "原典", misread: "常見誤解", example: "生活中", done: "完成" };
+
+  // ---------- 間隔複習 ----------
+  function unlockCards(u) {
+    u.cards.forEach((_, i) => {
+      const id = u.id + "#" + i;
+      if (!Store.get("cards", id)) Store.set("cards", id, { due: today(), ivl: 0, ease: 2.5, reps: 0 });
+    });
+  }
+  function dueCards() {
+    const t = today(), all = Store.all("cards");
+    return Object.keys(all).filter(k => all[k].due <= t && cardData(k)).sort((a, b) => all[a].due.localeCompare(all[b].due));
+  }
+  function cardData(id) {
+    const [uid, i] = id.split("#");
+    const u = unitById(uid);
+    return u && u.cards[+i] ? { u, c: u.cards[+i] } : null;
+  }
+  function rate(id, r) { // r: 0 忘了, 1 模糊, 2 記得
+    const c = Object.assign({ ivl: 0, ease: 2.5, reps: 0 }, Store.get("cards", id));
+    if (r === 0) { c.reps = 0; c.ivl = 0; c.ease = Math.max(1.3, c.ease - 0.2); c.due = today(); }
+    else if (r === 1) { c.ivl = Math.max(1, Math.round(c.ivl * 1.2)); c.ease = Math.max(1.3, c.ease - 0.15); c.reps++; c.due = daysFromToday(c.ivl); }
+    else { c.ivl = c.reps === 0 ? 1 : c.reps === 1 ? 3 : Math.round(c.ivl * c.ease); c.reps++; c.due = daysFromToday(c.ivl); }
+    Store.set("cards", id, c);
+  }
+  function updateBadge() {
+    const n = dueCards().length;
+    document.getElementById("due-badge").textContent = n ? `（${n}）` : "";
+  }
+
+  // ---------- 畫面 ----------
+  function pager(prevHref, nextHref, pos, nextLabel = "下一頁 →", prevLabel = "← 上一頁") {
+    return `<div class="pager">
+      ${prevHref ? `<a class="btn" href="${prevHref}" data-nav="prev">${prevLabel}</a>` : `<button class="btn" disabled>${prevLabel}</button>`}
+      ${pos ? `<span class="pos">${pos}</span>` : ""}
+      ${nextHref ? `<a class="btn primary" href="${nextHref}" data-nav="next">${nextLabel}</a>` : `<button class="btn" disabled>${nextLabel}</button>`}
+    </div>`;
+  }
+
+  function viewHome() {
+    const d = doneCount(), due = dueCards().length;
+    const notes = Object.values(Store.all("notes")).filter(n => n.text && n.text.trim()).length;
+    const next = UNITS.find(u => !uState(u.id).done);
+    let cont = "";
+    if (next) {
+      const st = uState(next.id).step || 0;
+      cont = `<a class="btn primary block" href="#/u/${next.id}/${st}">${st ? "繼續" : "開始"}：第 ${unitNo(next)} 單元　${esc(next.title)}</a>`;
+    } else cont = `<p class="card">十二個單元都完成了。可以到「原典」通讀全經，看看每個概念出現在哪裡。</p>`;
+    return `
+      <h1>金剛經・概念學習</h1>
+      <p class="muted">以概念為主線理解《金剛般若波羅蜜經》（鳩摩羅什譯）。經文只作為原典出處，隨時可以對照。</p>
+      <div class="progress" aria-label="學習進度"><div style="width:${d / UNITS.length * 100}%"></div></div>
+      <div class="stats">
+        <div><b>${d}/${UNITS.length}</b>單元</div>
+        <div><b>${due}</b>張待複習</div>
+        <div><b>${notes}</b>則筆記</div>
+      </div>
+      ${cont}
+      ${due ? `<a class="btn block" href="#/review">複習今天的 ${due} 張卡片</a>` : ""}
+      <h2>學習路徑</h2>
+      <ul class="list">${UNITS.map(u => {
+        const s = uState(u.id);
+        const meta = s.done ? `✓ 完成${s.score != null ? `・${s.score}/${u.quiz.length}` : ""}` : (s.step ? "進行中" : "");
+        return `<li><a href="#/u/${u.id}/${s.done ? 0 : (s.step || 0)}"><span class="num">${unitNo(u)}</span><span><b>${esc(u.title)}</b><br><span class="small muted">${esc(u.subtitle)}</span></span><span class="meta">${meta}</span></a></li>`;
+      }).join("")}</ul>`;
+  }
+
+  function quote(src) {
+    const s = secOf(src.p);
+    return `<div class="quote">${linkTerms(highlight(P[src.p], src.hl))}
+      <a class="src" href="#/s/${s.n}?p=${src.p}">— ${secLabel(s)}　→ 在原典中閱讀</a></div>`;
+  }
+
+  function viewUnit(id, stepIdx) {
+    const u = unitById(id);
+    if (!u) return viewNotFound();
+    const st = steps(u);
+    const i = Math.max(0, Math.min(st.length - 1, stepIdx | 0));
+    const step = st[i];
+    const s = uState(id);
+    if (!s.done && (s.step || 0) < i) setU(id, { step: i });
+    const head = `<span class="eyebrow">第 ${unitNo(u)} 單元・${step.startsWith("q") ? "理解測驗" : stepNames[step]}</span>`;
+    let body = "";
+    if (step === "core") {
+      body = `<h1>${esc(u.title)}</h1><p class="muted">${esc(u.subtitle)}</p><p class="core">${esc(u.core)}</p>`;
+    } else if (step === "body") {
+      body = `<h1>${esc(u.title)}</h1>${u.body.map(t => `<p class="pre">${linkTerms(esc(t))}</p>`).join("")}`;
+    } else if (step === "sources") {
+      body = `<h1>經文怎麼說</h1>${u.sources.map(quote).join("")}<p class="small muted">點虛線底線的詞可查名相解釋。</p>`;
+    } else if (step === "misread") {
+      body = `<h1>常見誤解</h1>${u.misread.map(m => `<div class="card"><p class="wrong">${esc(m.wrong)}</p><p class="right">${esc(m.right)}</p></div>`).join("")}`;
+    } else if (step === "example") {
+      body = `<h1>放到生活中</h1><div class="card thick"><p class="pre">${esc(u.example)}</p></div>`;
+    } else if (step.startsWith("q")) {
+      const qi = +step.slice(1), q = u.quiz[qi];
+      const picked = (s.answers || {})[qi];
+      const answered = picked != null;
+      body = `<h1 style="font-size:1.3rem">${qi + 1}. ${esc(q.q)}</h1>
+        ${q.options.map((o, k) => {
+          let cls = "btn opt";
+          if (answered && k === q.answer) cls += " correct";
+          else if (answered && k === picked) cls += " picked-wrong";
+          const mk = answered ? (k === q.answer ? "✓" : k === picked ? "✗" : "ABCD"[k]) : "ABCD"[k];
+          return `<button class="${cls}" data-act="answer" data-q="${qi}" data-k="${k}" ${answered ? "disabled" : ""}><span class="mk">${mk}</span>${esc(o)}</button>`;
+        }).join("")}
+        ${answered ? `<div class="card"><p class="verdict">${picked === q.answer ? "✓ 答對了" : "✗ 再想想"}</p><p>${linkTerms(esc(q.why))}</p></div>
+          <button class="btn" data-act="retry" data-q="${qi}">重新作答</button>` : ""}`;
+    } else if (step === "done") {
+      const ans = s.answers || {};
+      const score = u.quiz.filter((q, k) => ans[k] === q.answer).length;
+      if (!s.done || s.score !== score) { setU(id, { done: true, score }); unlockCards(u); }
+      const note = (Store.get("notes", id) || {}).text || "";
+      body = `<h1>完成：${esc(u.title)}</h1>
+        <p class="core">${esc(u.core)}</p>
+        <p>測驗：答對 <b>${score} / ${u.quiz.length}</b>。這個單元的 ${u.cards.length} 張複習卡已加入「複習」。</p>
+        <label for="note">我的理解・筆記</label>
+        <textarea id="note" data-note="${id}" placeholder="用自己的話寫下這個概念……">${esc(note)}</textarea>
+        <p class="small muted" id="note-msg"></p>
+        <h2>相關單元</h2>
+        <ul class="list">${u.related.map(rid => { const r = unitById(rid); return `<li><a href="#/u/${rid}/0"><span class="num">${unitNo(r)}</span><span>${esc(r.title)}</span></a></li>`; }).join("")}</ul>`;
+    }
+    const idx = UNITS.indexOf(u);
+    const nextUnit = UNITS[idx + 1];
+    const prev = i > 0 ? `#/u/${id}/${i - 1}` : null;
+    let next = i < st.length - 1 ? `#/u/${id}/${i + 1}` : (nextUnit ? `#/u/${nextUnit.id}/${uState(nextUnit.id).done ? 0 : (uState(nextUnit.id).step || 0)}` : "#/");
+    const nextLabel = i < st.length - 1 ? "下一頁 →" : (nextUnit ? "下一單元 →" : "回首頁");
+    return head + body + pager(prev, next, `${i + 1} / ${st.length}`, nextLabel);
+  }
+
+  let session = null;
+  function viewReview() {
+    if (!session || session.done) session = { queue: dueCards(), shown: false, count: 0, done: false };
+    if (!session.queue.length) {
+      session.done = true;
+      const total = Object.keys(Store.all("cards")).length;
+      return `<h1>複習</h1><div class="card flash">${session.count ? `今天複習了 ${session.count} 張，完成了。` : total ? "今天沒有要複習的卡片。" : "完成一個單元後，它的複習卡就會出現在這裡。"}</div>
+        <a class="btn block" href="#/">回首頁</a>`;
+    }
+    const id = session.queue[0];
+    const { u, c } = cardData(id);
+    return `<span class="eyebrow">複習・剩 ${session.queue.length} 張</span>
+      <div class="card thick flash">
+        <div><b>${esc(c.q)}</b></div>
+        ${session.shown ? `<div class="a pre">${linkTerms(esc(c.a))}</div>` : ""}
+      </div>
+      <p class="small muted">出自：<a href="#/u/${u.id}/0">第 ${unitNo(u)} 單元・${esc(u.title)}</a></p>
+      ${session.shown
+        ? `<div class="row"><button class="btn" data-act="rate" data-r="0">忘了</button><button class="btn" data-act="rate" data-r="1">模糊</button><button class="btn primary" data-act="rate" data-r="2">記得</button></div>`
+        : `<button class="btn primary block" data-act="show">顯示答案</button>`}`;
+  }
+
+  function viewSutra(n, hitP) {
+    const s = SECS.find(x => x.n === n) || SECS[0];
+    const ps = [];
+    for (let p = s.from; p <= s.to; p++) {
+      const verse = P[p].includes("\n");
+      ps.push(`<p id="p${p}" class="${verse ? "verse" : ""}${p === hitP ? " hit" : ""}">${linkTerms(esc(P[p]))}</p>`);
+    }
+    const rel = UNITS.filter(u => u.sources.some(x => x.p >= s.from && x.p <= s.to));
+    return `<details><summary>${secLabel(s)}　（選擇其他分）</summary>
+        <div class="sec-grid" style="margin:.6rem 0">${SECS.map(x => `<a href="#/s/${x.n}" class="${x.n === s.n ? "on" : ""}">${x.n}. ${x.name}</a>`).join("")}</div></details>
+      ${s.n === 1 ? `<p class="small muted">金剛般若波羅蜜經　姚秦三藏法師鳩摩羅什譯。經文據 CBETA T08n0235；三十二分為傳為昭明太子所分，非原譯本所有。</p>` : ""}
+      <h1>${secLabel(s)}</h1>
+      <div class="sutra">${ps.join("")}</div>
+      ${rel.length ? `<h2>這一分相關的概念</h2><ul class="list">${rel.map(u => `<li><a href="#/u/${u.id}/0"><span class="num">${unitNo(u)}</span><span>${esc(u.title)}</span></a></li>`).join("")}</ul>` : ""}
+      ${pager(s.n > 1 ? `#/s/${s.n - 1}` : null, s.n < 32 ? `#/s/${s.n + 1}` : null, `${s.n} / 32`, "下一分 →", "← 上一分")}`;
+  }
+
+  function viewGlossary() {
+    return `<h1>名相小辭典</h1><p class="muted small">在解說和原典中，虛線底線的詞都可以點開查詢。</p>
+      <ul class="list">${GLOSS.map(g => `<li style="padding:.7rem .2rem"><b>${esc(g.term)}</b>　${esc(g.def)}${g.unit ? `　<a class="small" href="#/u/${g.unit}/0">→ 第 ${unitNo(unitById(g.unit))} 單元</a>` : ""}</li>`).join("")}</ul>`;
+  }
+
+  function viewNotes() {
+    const items = UNITS.map(u => ({ u, n: Store.get("notes", u.id) })).filter(x => x.n && x.n.text && x.n.text.trim());
+    return `<h1>我的筆記</h1>
+      ${items.length ? items.map(({ u, n }) => `<div class="card"><h3><a href="#/u/${u.id}/${steps(u).length - 1}">第 ${unitNo(u)} 單元・${esc(u.title)}</a></h3><p class="pre">${esc(n.text)}</p><p class="small muted">${new Date(n.t).toLocaleString("zh-TW")}</p></div>`).join("")
+        : `<p class="card">還沒有筆記。每個單元的最後一頁都可以寫下自己的理解。</p>`}`;
+  }
+
+  function viewSettings() {
+    const scale = (Store.get("prefs", "font") || {}).scale || 1;
+    const last = Sync.lastSync ? new Date(Sync.lastSync).toLocaleString("zh-TW") : "尚未同步";
+    return `<h1>設定</h1>
+      <h2>字級</h2>
+      <div class="row"><button class="btn" data-act="font" data-d="-0.1">A－</button><span style="min-width:4em;text-align:center">${Math.round(scale * 100)}%</span><button class="btn" data-act="font" data-d="0.1">A＋</button></div>
+
+      <h2>同步（GitHub Gist）</h2>
+      ${Sync.configured ? `
+        <p>已連線。最後同步：${esc(last)}<br><span class="small muted">${esc(Sync.lastMsg)}</span></p>
+        <div class="row"><button class="btn primary" data-act="sync">立即同步</button><button class="btn" data-act="disconnect">在這台裝置中斷連線</button></div>
+      ` : `
+        <p>學習進度、測驗、複習卡和筆記會存到你 GitHub 帳號下的一個<b>私人 Gist</b>。在每台裝置貼上同一個 token 就會自動同步。</p>
+        <details><summary>如何取得 token</summary>
+          <ol>
+            <li>到 GitHub → Settings → Developer settings → Personal access tokens → <b>Tokens (classic)</b>。</li>
+            <li>Generate new token (classic)，<b>只勾選 <code>gist</code></b>，到期日自選。</li>
+            <li>複製產生的 token（ghp_ 開頭），貼到下面。</li>
+          </ol>
+          <p class="small">Token 只存在這台裝置，不會上傳到 Gist 或其他地方。只勾 gist 權限，就無法存取你的程式碼。</p>
+        </details>
+        <label for="tok">GitHub token</label>
+        <input id="tok" type="password" autocomplete="off" placeholder="ghp_…">
+        <button class="btn primary block" data-act="connect">連線並同步</button>
+        <p id="sync-msg" class="small"></p>
+      `}
+
+      <h2>備份</h2>
+      <div class="row"><button class="btn" data-act="export">匯出備份檔</button><label class="btn" style="margin:0;font-weight:400">匯入備份檔<input type="file" id="imp" accept="application/json,.json" class="hide"></label></div>
+
+      <h2>在 Boox 上安裝</h2>
+      <ol class="small">
+        <li>用 Boox 內建瀏覽器或 Chrome 開啟這個網址，選單 →「加到主畫面」或「安裝應用程式」。</li>
+        <li>第一次開啟後就能離線使用。</li>
+        <li>建議在 Boox 的 App 優化（E-Ink Center）把刷新模式設為「平衡」，並關閉動畫。</li>
+      </ol>
+
+      <h2>資料與出處</h2>
+      <p class="small">經文：CBETA 電子佛典 T08n0235《金剛般若波羅蜜經》姚秦鳩摩羅什譯。三十二分依傳統昭明太子分法。概念解說、測驗與辭典為本 App 撰寫，採主流般若・中觀的理解，僅供學習參考。</p>
+      <button class="btn" data-act="reset">清除這台裝置的學習資料</button>`;
+  }
+
+  const viewNotFound = () => `<h1>找不到這一頁</h1><a class="btn" href="#/">回首頁</a>`;
+
+  // ---------- 路由 ----------
+  let navPrev = null, navNext = null;
+  function route() {
+    const h = location.hash.replace(/^#/, "") || "/";
+    const [path, qs] = h.split("?");
+    const q = new URLSearchParams(qs || "");
+    const parts = path.split("/").filter(Boolean);
+    let html, tab = "home", focusP = null;
+    seenTerms = new Set();
+    if (!parts.length) html = viewHome();
+    else if (parts[0] === "u") { html = viewUnit(parts[1], parseInt(parts[2] || "0", 10)); tab = ""; }
+    else if (parts[0] === "review") { html = viewReview(); tab = "review"; }
+    else if (parts[0] === "s") { focusP = q.has("p") ? +q.get("p") : null; html = viewSutra(parseInt(parts[1] || "1", 10), focusP); tab = "sutra"; }
+    else if (parts[0] === "g") { html = viewGlossary(); tab = "glossary"; }
+    else if (parts[0] === "notes") { html = viewNotes(); tab = "notes"; }
+    else if (parts[0] === "settings") { html = viewSettings(); tab = "settings"; }
+    else html = viewNotFound();
+    $app.innerHTML = html;
+    document.querySelectorAll("#tabs a").forEach(a => a.classList.toggle("on", a.dataset.tab === tab));
+    const pv = $app.querySelector('[data-nav="prev"]'), nx = $app.querySelector('[data-nav="next"]');
+    navPrev = pv ? pv.getAttribute("href") : null; navNext = nx ? nx.getAttribute("href") : null;
+    const target = focusP != null && document.getElementById("p" + focusP);
+    if (target) target.scrollIntoView(); else window.scrollTo(0, 0);
+    updateBadge();
+  }
+
+  function rerender() { const y = window.scrollY; route(); window.scrollTo(0, y); }
+
+  // ---------- 事件 ----------
+  const pop = document.getElementById("pop");
+  $app.addEventListener("click", async e => {
+    const term = e.target.closest(".term");
+    if (term) {
+      const g = GLOSS[+term.dataset.term];
+      document.getElementById("pop-body").innerHTML = `<h2 style="margin-top:0">${esc(g.term)}</h2><p>${esc(g.def)}</p>${g.unit ? `<p><a href="#/u/${g.unit}/0" data-close>→ 第 ${unitNo(unitById(g.unit))} 單元：${esc(unitById(g.unit).title)}</a></p>` : ""}`;
+      if (pop.showModal) pop.showModal(); else alert(g.term + "：" + g.def);
+      return;
+    }
+    const el = e.target.closest("[data-act]");
+    if (!el) return;
+    const act = el.dataset.act;
+    if (act === "answer" || act === "retry") {
+      const id = location.hash.split("/")[2];
+      const s = uState(id), answers = Object.assign({}, s.answers);
+      if (act === "answer") answers[el.dataset.q] = +el.dataset.k; else delete answers[el.dataset.q];
+      setU(id, { answers });
+      rerender();
+    } else if (act === "show") { session.shown = true; route(); }
+    else if (act === "rate") {
+      const id = session.queue.shift(), r = +el.dataset.r;
+      rate(id, r);
+      if (r === 0) session.queue.push(id);
+      session.shown = false; session.count++;
+      route();
+    } else if (act === "font") {
+      const cur = (Store.get("prefs", "font") || {}).scale || 1;
+      const scale = Math.max(0.7, Math.min(1.8, Math.round((cur + +el.dataset.d) * 10) / 10));
+      Store.set("prefs", "font", { scale }); applyFont(); rerender();
+    } else if (act === "connect") {
+      const tok = document.getElementById("tok").value;
+      const msg = document.getElementById("sync-msg");
+      if (!tok.trim()) { msg.textContent = "請先貼上 token。"; return; }
+      msg.textContent = "連線中…"; el.disabled = true;
+      try { await Sync.connect(tok); route(); }
+      catch (err) { Sync.disconnect(); msg.textContent = "連線失敗：" + err.message + "。請確認 token 有勾選 gist 權限。"; el.disabled = false; }
+    } else if (act === "sync") { await Sync.syncNow(); rerender(); }
+    else if (act === "disconnect") { if (confirm("中斷後，這台裝置不再同步（雲端與本機資料都會保留）。確定？")) { Sync.disconnect(); route(); } }
+    else if (act === "export") {
+      const blob = new Blob([JSON.stringify({ app: "diamond-sutra-study", v: 1, data: Store.snapshot() }, null, 1)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = `金剛經學習備份-${today()}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } else if (act === "reset") {
+      if (confirm("確定清除這台裝置上的所有學習資料？（若已連線同步，下次同步時會再從雲端取回）")) { Store.reset(); route(); }
+    }
+  });
+  pop.addEventListener("click", e => { if (e.target.closest("[data-close]")) pop.close(); });
+
+  $app.addEventListener("change", e => {
+    if (e.target.id !== "imp" || !e.target.files[0]) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const j = JSON.parse(r.result);
+        Store.replaceFromMerge(j.data || j);
+        alert("已匯入並合併。"); route();
+      } catch (err) { alert("檔案格式不正確。"); }
+    };
+    r.readAsText(e.target.files[0]);
+  });
+
+  let noteTimer = null;
+  $app.addEventListener("input", e => {
+    const id = e.target.dataset && e.target.dataset.note;
+    if (!id) return;
+    clearTimeout(noteTimer);
+    const msg = document.getElementById("note-msg");
+    if (msg) msg.textContent = "…";
+    noteTimer = setTimeout(() => { Store.set("notes", id, { text: e.target.value }); if (msg) msg.textContent = "已儲存"; }, 800);
+  });
+
+  document.addEventListener("keydown", e => {
+    if (/INPUT|TEXTAREA/.test(document.activeElement.tagName) || pop.open) return;
+    if ((e.key === "ArrowRight" || e.key === "PageDown") && navNext) { e.preventDefault(); location.hash = navNext; }
+    if ((e.key === "ArrowLeft" || e.key === "PageUp") && navPrev) { e.preventDefault(); location.hash = navPrev; }
+  });
+
+  function applyFont() {
+    const scale = (Store.get("prefs", "font") || {}).scale || 1;
+    document.documentElement.style.setProperty("--fs", (20 * scale) + "px");
+  }
+
+  const $status = document.getElementById("sync-status");
+  Sync.onStatus(m => { $status.textContent = m; });
+  Store.onChange(fromSync => {
+    if (!fromSync) return;
+    applyFont();
+    // 從雲端取回新資料時，若不在輸入中就重繪
+    if (!/INPUT|TEXTAREA/.test(document.activeElement.tagName)) rerender(); else updateBadge();
+  });
+
+  window.addEventListener("hashchange", route);
+  applyFont();
+  route();
+  Sync.syncNow();
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  }
+})();
