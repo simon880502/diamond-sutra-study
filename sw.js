@@ -1,8 +1,8 @@
 // 離線快取：App 本體採「先用快取、背景更新」。GitHub API 不快取。
-const VERSION = "dss-v2";
+const VERSION = "dss-v4";
 const ASSETS = [
-  "./", "index.html", "style.css", "app.js", "store.js", "sync.js",
-  "data/sutra.js", "data/units.js", "data/glossary.js", "data/teachers.js",
+  "./", "index.html", "style.css", "app.js", "store.js", "books.js", "sync.js",
+  "data/sutra.js", "data/units.js", "data/glossary.js", "data/teachers.js", "data/stories.js",
   "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png"
 ];
 self.addEventListener("install", e => {

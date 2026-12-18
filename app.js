@@ -53,11 +53,12 @@
     const s = ["core", "body", "sources", "misread", "example"];
     if (u.teachers && u.teachers.length) s.push("teachers");
     if (u.practice) s.push("practice");
+    if (u.stories && u.stories.length) s.push("stories");
     u.quiz.forEach((_, i) => s.push("q" + i));
     s.push("done");
     return s;
   }
-  const stepNames = { core: "核心", body: "解說", sources: "原典", misread: "常見誤解", example: "生活中", teachers: "兩位老師怎麼說", practice: "生活中怎麼練習", done: "完成" };
+  const stepNames = { core: "核心", body: "解說", sources: "原典", misread: "常見誤解", example: "生活中", teachers: "兩位老師怎麼說", practice: "生活中怎麼練習", stories: "書中的故事與經驗", done: "完成" };
   const BOOKS = window.BOOKS || {};
   const bookName = k => BOOKS[k] ? `${BOOKS[k].author}《${BOOKS[k].title}》` : k;
 
@@ -118,6 +119,7 @@
       </div>
       ${cont}
       ${due ? `<a class="btn block" href="#/review">複習今天的 ${due} 張卡片</a>` : ""}
+      ${["wang", "sodargye"].some(k => Books.has(k)) ? `<h2>我的書庫</h2><ul class="list">${["wang", "sodargye"].filter(k => Books.has(k)).map(k => `<li><a href="#/b/${k}"><span>${esc(bookName(k))}</span><span class="meta">閱讀 →</span></a></li>`).join("")}</ul>` : ""}
       <h2>學習路徑</h2>
       <ul class="list">${UNITS.map(u => {
         const s = uState(u.id);
@@ -160,13 +162,28 @@
           <ul>${t.points.map(x => `<li>${linkTerms(esc(x))}</li>`).join("")}</ul>
           ${t.quote ? `<blockquote class="quote" style="margin:.8rem 0 0">${esc(t.quote.text)}<span class="src">— ${esc(t.quote.ref)}</span></blockquote>` : ""}
         </div>`).join("")}
-        ${u.reading && u.reading.length ? `<h2>延伸閱讀</h2><ul>${u.reading.map(r => `<li><b>${esc(bookName(r.book))}</b> ${esc(r.ref)}<br><span class="small">${esc(r.why)}</span></li>`).join("")}</ul>` : ""}`;
+        ${u.reading && u.reading.length ? `<h2>延伸閱讀</h2><ul>${u.reading.map(r => `<li><b>${esc(bookName(r.book))}</b> ${Books.has(r.book) ? `<a href="#/b/${r.book}?ref=${encodeURIComponent(r.ref)}">${esc(r.ref)} →</a>` : esc(r.ref)}<br><span class="small">${esc(r.why)}</span></li>`).join("")}</ul>
+          ${["wang", "sodargye"].some(k => !Books.has(k)) ? `<p class="small muted">在「設定 → 我的書庫」匯入 epub 後，可以直接點開對應章節閱讀。</p>` : ""}` : ""}`;
     } else if (step === "practice") {
       const pr = u.practice;
       body = `<h1>生活中怎麼練習</h1>
         ${pr.intro ? `<p>${esc(pr.intro)}</p>` : ""}
         ${(pr.situations || []).map(x => `<div class="card"><h3 style="margin-top:0">${esc(x.title)}</h3><p class="pre">${esc(x.text)}</p>${x.src ? `<p class="small muted">參考：${esc(x.src)}</p>` : ""}</div>`).join("")}
         ${pr.daily && pr.daily.length ? `<div class="card thick"><h3 style="margin-top:0">這幾天試試看</h3><ol>${pr.daily.map(d => `<li>${esc(d)}</li>`).join("")}</ol></div>` : ""}`;
+    } else if (step === "stories") {
+      const groups = [];
+      for (const x of u.stories) {
+        const gk = x.book + "|" + x.kind;
+        let g = groups.find(y => y.k === gk);
+        if (!g) groups.push(g = { k: gk, book: x.book, kind: x.kind, items: [] });
+        g.items.push(x);
+      }
+      body = `<h1>書中的故事與經驗</h1>
+        <p class="small muted">以下依兩本書的記載整理改寫，屬於作者轉述的故事、個人經驗或功德說法，並非本 App 的考證或主張。</p>
+        ${groups.map(g => `<h2>${esc(BOOKS[g.book] ? BOOKS[g.book].author : g.book)}・${esc(g.kind)}</h2>
+          ${g.items.map(x => `<div class="card"><h3 style="margin-top:0">${esc(x.title)}</h3><p class="pre">${esc(x.text)}</p>
+            ${x.note ? `<p class="small">${esc(x.note).replace(/(^|\s)(作者的保留：|提醒：)/g, "$1<b>$2</b>")}</p>` : ""}
+            <p class="small muted">出處：${Books.has(x.book) ? `<a href="#/b/${x.book}?ref=${encodeURIComponent(x.src)}">${esc(x.src)} →</a>` : esc(x.src)}</p></div>`).join("")}`).join("")}`;
     } else if (step.startsWith("q")) {
       const qi = +step.slice(1), q = u.quiz[qi];
       const picked = (s.answers || {})[qi];
@@ -281,6 +298,16 @@
         <p id="sync-msg" class="small"></p>
       `}
 
+      <h2>我的書庫</h2>
+      <p class="small">匯入你自己的 epub 檔，就能在 App 裡閱讀全書，並從各單元的「延伸閱讀」直接跳到對應章節。書只存在<b>這台裝置</b>，不會上傳到 GitHub，也不會同步；每台裝置要各匯入一次。</p>
+      ${["wang", "sodargye"].map(k => `<div class="card"><b>${esc(bookName(k))}</b><br>
+        ${Books.has(k) ? `<span class="small">✓ 已匯入</span>
+          <div class="row" style="margin-top:.5rem"><a class="btn" href="#/b/${k}">閱讀</a><button class="btn" data-act="book-remove" data-k="${k}">從這台裝置移除</button></div>`
+        : `<span class="small muted">尚未匯入</span>`}
+      </div>`).join("")}
+      <label class="btn block" style="font-weight:400">選擇 epub 檔匯入<input type="file" id="book-file" accept=".epub,application/epub+zip" class="hide"></label>
+      <p id="book-msg" class="small"></p>
+
       <h2>備份</h2>
       <div class="row"><button class="btn" data-act="export">匯出備份檔</button><label class="btn" style="margin:0;font-weight:400">匯入備份檔<input type="file" id="imp" accept="application/json,.json" class="hide"></label></div>
 
@@ -295,6 +322,34 @@
       <p class="small">經文：CBETA 電子佛典 T08n0235《金剛般若波羅蜜經》姚秦鳩摩羅什譯。三十二分依傳統昭明太子分法。概念解說、測驗與辭典為本 App 撰寫，採主流般若・中觀的理解，僅供學習參考。</p>
       <p class="small">「兩位老師怎麼說」與「生活中怎麼練習」整理自：王思迅《金剛經白話講座：放下的人生修行》（如果出版，2025）、索達吉堪布《能斷：金剛經給你強大》（2015）。內容為本 App 的摘要改寫，引文均標明出處；完整講解請閱讀原書。</p>
       <button class="btn" data-act="reset">清除這台裝置的學習資料</button>`;
+  }
+
+  // ---------- 本機書庫閱讀 ----------
+  function viewBook(key, idx, ref) {
+    if (!window.BOOKS[key]) return viewNotFound();
+    const b = Books.cached(key);
+    if (!b) {
+      if (!Books.has(key)) {
+        return `<h1>${esc(bookName(key))}</h1><p class="card">這台裝置還沒有匯入這本書。請到「設定 → 我的書庫」選擇 epub 檔。</p><a class="btn" href="#/settings">前往設定</a>`;
+      }
+      const h = location.hash;
+      Books.get(key).then(() => { if (location.hash === h) route(); });
+      return `<p class="muted">載入中…</p>`;
+    }
+    if (ref != null && idx == null) {
+      const i = Books.findChapter(b, ref);
+      if (i >= 0) { location.replace(`#/b/${key}/${i}`); return `<p class="muted">載入中…</p>`; }
+    }
+    if (idx == null || !(idx >= 0 && idx < b.chapters.length)) {
+      return `<h1>${esc(BOOKS[key].title)}</h1><p class="muted">${esc(BOOKS[key].author)}・本機匯入（只存在這台裝置）</p>
+        ${ref != null ? `<p class="card small">找不到「${esc(ref)}」對應的章節，請從目錄選擇。</p>` : ""}
+        <ul class="list">${b.chapters.map((c, i) => `<li><a href="#/b/${key}/${i}"><span class="num">${i + 1}</span><span>${esc(c.title)}</span><span class="meta">${Math.round(c.len / 100) / 10} 千字</span></a></li>`).join("")}</ul>`;
+    }
+    const c = b.chapters[idx];
+    return `<span class="eyebrow">${esc(BOOKS[key].author)}《${esc(BOOKS[key].title)}》</span>
+      <p class="small"><a href="#/b/${key}">← 目錄</a></p>
+      <div class="bookpage">${c.paras.map(p => p.h ? `<h2>${esc(p.t)}</h2>` : `<p class="pre">${linkTerms(esc(p.t))}</p>`).join("")}</div>
+      ${pager(idx > 0 ? `#/b/${key}/${idx - 1}` : null, idx < b.chapters.length - 1 ? `#/b/${key}/${idx + 1}` : null, `${idx + 1} / ${b.chapters.length}`, "下一章 →", "← 上一章")}`;
   }
 
   const viewNotFound = () => `<h1>找不到這一頁</h1><a class="btn" href="#/">回首頁</a>`;
@@ -314,6 +369,7 @@
     else if (parts[0] === "s") { focusP = q.has("p") ? +q.get("p") : null; html = viewSutra(parseInt(parts[1] || "1", 10), focusP); tab = "sutra"; }
     else if (parts[0] === "g") { html = viewGlossary(); tab = "glossary"; }
     else if (parts[0] === "notes") { html = viewNotes(); tab = "notes"; }
+    else if (parts[0] === "b") { html = viewBook(parts[1], parts[2] != null ? parseInt(parts[2], 10) : null, q.get("ref")); tab = ""; }
     else if (parts[0] === "settings") { html = viewSettings(); tab = "settings"; }
     else html = viewNotFound();
     $app.innerHTML = html;
@@ -371,6 +427,8 @@
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob); a.download = `金剛經學習備份-${today()}.json`; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } else if (act === "book-remove") {
+      if (confirm("從這台裝置移除這本書？（之後可以再匯入）")) { await Books.remove(el.dataset.k); route(); }
     } else if (act === "reset") {
       if (confirm("確定清除這台裝置上的所有學習資料？（若已連線同步，下次同步時會再從雲端取回）")) { Store.reset(); route(); }
     }
@@ -378,6 +436,14 @@
   pop.addEventListener("click", e => { if (e.target.closest("[data-close]")) pop.close(); });
 
   $app.addEventListener("change", e => {
+    if (e.target.id === "book-file" && e.target.files[0]) {
+      const msg = document.getElementById("book-msg");
+      msg.textContent = "匯入中，請稍候…";
+      Books.importFile(e.target.files[0])
+        .then(b => { route(); const m = document.getElementById("book-msg"); if (m) m.textContent = `✓ 已匯入《${b.title}》，共 ${b.chapters.length} 章。`; })
+        .catch(err => { msg.textContent = "匯入失敗：" + err.message; });
+      return;
+    }
     if (e.target.id !== "imp" || !e.target.files[0]) return;
     const r = new FileReader();
     r.onload = () => {
@@ -423,6 +489,7 @@
   window.addEventListener("hashchange", route);
   applyFont();
   route();
+  Books.init().then(() => { if (!/INPUT|TEXTAREA/.test(document.activeElement.tagName)) rerender(); });
   Sync.syncNow();
 
   if ("serviceWorker" in navigator) {
