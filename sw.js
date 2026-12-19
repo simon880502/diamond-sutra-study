@@ -1,5 +1,5 @@
 // 離線快取：App 本體採「先用快取、背景更新」。GitHub API 不快取。
-const VERSION = "dss-v4";
+const VERSION = "dss-v5";
 const ASSETS = [
   "./", "index.html", "style.css", "app.js", "store.js", "books.js", "sync.js",
   "data/sutra.js", "data/units.js", "data/glossary.js", "data/teachers.js", "data/stories.js",

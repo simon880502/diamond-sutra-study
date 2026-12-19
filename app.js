@@ -282,7 +282,26 @@
       ${Sync.configured ? `
         <p>已連線。最後同步：${esc(last)}<br><span class="small muted">${esc(Sync.lastMsg)}</span></p>
         <div class="row"><button class="btn primary" data-act="sync">立即同步</button><button class="btn" data-act="disconnect">在這台裝置中斷連線</button></div>
+        <h3>連接其他裝置（例如 Boox）</h3>
+        ${Sync.pairing ? `
+          <p>在另一台裝置的「設定 → 用配對碼連線」輸入：</p>
+          <p class="paircode">${Sync.pairing.code.slice(0, 3)} ${Sync.pairing.code.slice(3)}</p>
+          <p class="small">有效到 ${new Date(Sync.pairing.exp).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })}，用過一次就失效。</p>
+          <div class="row"><button class="btn" data-act="pair-new">重新產生</button><button class="btn" data-act="pair-cancel">取消配對碼</button></div>
+        ` : `
+          <p class="small">產生一組 6 位數配對碼，在另一台裝置輸入就能連線，不必打 token。</p>
+          <button class="btn primary" data-act="pair-new">產生配對碼</button>
+        `}
+        <p id="pair-msg" class="small"></p>
       ` : `
+        <h3>用配對碼連線</h3>
+        <p class="small">在已連線的裝置（例如手機）打開「設定 → 產生配對碼」，把 6 位數字輸入這裡。</p>
+        ${Sync.ownerKnown ? "" : `<label for="owner">GitHub 帳號名稱</label><input id="owner" type="text" autocapitalize="off" spellcheck="false" autocomplete="off">`}
+        <label for="pcode">配對碼</label>
+        <input id="pcode" type="text" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="000 000" class="paircode-in">
+        <button class="btn primary block" data-act="pair-redeem">連線</button>
+        <p id="pair-msg" class="small"></p>
+        <details><summary>或手動貼上 token（第一台裝置用）</summary>
         <p>學習進度、測驗、複習卡和筆記會存到你 GitHub 帳號下的一個<b>私人 Gist</b>。在每台裝置貼上同一個 token 就會自動同步。</p>
         <details><summary>如何取得 token</summary>
           <ol>
@@ -293,9 +312,10 @@
           <p class="small">Token 只存在這台裝置，不會上傳到 Gist 或其他地方。只勾 gist 權限，就無法存取你的程式碼。</p>
         </details>
         <label for="tok">GitHub token</label>
-        <input id="tok" type="password" autocomplete="off" placeholder="ghp_…">
+        <input id="tok" type="text" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="ghp_…">
         <button class="btn primary block" data-act="connect">連線並同步</button>
         <p id="sync-msg" class="small"></p>
+        </details>
       `}
 
       <h2>我的書庫</h2>
@@ -420,6 +440,18 @@
       msg.textContent = "連線中…"; el.disabled = true;
       try { await Sync.connect(tok); route(); }
       catch (err) { Sync.disconnect(); msg.textContent = "連線失敗：" + err.message + "。請確認 token 有勾選 gist 權限。"; el.disabled = false; }
+    } else if (act === "pair-new") {
+      const msg = document.getElementById("pair-msg");
+      msg.textContent = "產生中…"; el.disabled = true;
+      try { await Sync.createPairing(); route(); }
+      catch (err) { msg.textContent = "產生失敗：" + err.message; el.disabled = false; }
+    } else if (act === "pair-cancel") { await Sync.cancelPairing(); route(); }
+    else if (act === "pair-redeem") {
+      const msg = document.getElementById("pair-msg");
+      const owner = document.getElementById("owner");
+      msg.textContent = "連線中…（約需幾秒）"; el.disabled = true;
+      try { await Sync.redeemPairing(document.getElementById("pcode").value, owner && owner.value); route(); }
+      catch (err) { msg.textContent = err.message; el.disabled = false; }
     } else if (act === "sync") { await Sync.syncNow(); rerender(); }
     else if (act === "disconnect") { if (confirm("中斷後，這台裝置不再同步（雲端與本機資料都會保留）。確定？")) { Sync.disconnect(); route(); } }
     else if (act === "export") {
